@@ -149,7 +149,8 @@ async function pollLcu() {
       status: 'champ-select',
       myChampionId: pick(me),
       myPosition: me.assignedPosition || '',
-      allies: session.myTeam.filter((p) => p !== me).map(pick).filter(Boolean),
+      allies: session.myTeam.filter((p) => p !== me && pick(p))
+        .map((p) => ({ championId: pick(p), position: p.assignedPosition || '' })),
       enemies: (session.theirTeam || []).map((p) => p.championId).filter(Boolean),
     });
   } catch {

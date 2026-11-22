@@ -1,15 +1,13 @@
 # Rift Counter – League of Legends Counter & Build Helfer (Desktop)
 
-Desktop-App für Windows (Electron) im Stil von u.gg:
+Desktop-App für Windows (Electron) und Webseite im Stil von u.gg – alles auf **einer Seite**:
 
-- **Champions** – für jeden Champion und jede Lane:
-  - **Schwer gegen**: wer dich countert
-  - **Stark gegen**: wen du counterst
-  - **Beste Build**: Runen (Keystone + Bäume), Beschwörerzauber, Start-Items, Kern-Items, Stiefel, Late-Game-Items – mit Original-Icons und deutschen Item-Beschreibungen (Tooltip)
-  - **Matchup-Check**: Gegner wählen → Einschätzung (Vorteil/Nachteil), Tipps und situative Items (gegen AD/AP, Anti-Heal, Tanks, CC)
-  - Button **„Live-Statistik auf u.gg“** für aktuelle Winrates
-- **Counter-Finder** – Gegner hat gepickt? Champion + Lane wählen → beste Counter-Picks und welche Champions du lieber nicht nehmen solltest.
-- **Champ-Select (live)** – erkennt automatisch deinen Champ-Select über die lokale League-Client-Schnittstelle (nur lesend): öffnet deinen Champion, zeigt das Gegnerteam mit Matchup-Bewertung und schlägt Counter-Picks für deine Position vor.
+- **Champ-Select eingeben:** deine Lane, die Picks deines Teams (mit Lane) und die 5 Gegner.
+- **Was euer Team braucht:** z. B. Tank/Frontline, Engage, AP-Schaden, Assassine, Schutz (Peel), Prozent-Schaden gegen Tanks.
+- **Was du picken solltest:** Vorschläge für deine Lane – passend gegen das ganze Gegnerteam **und** zu dem, was deinem Team fehlt. Mit eigenem **Champion-Pool** (z. B. Lee Sin, Vi), der zuerst bewertet wird. Dazu Vorschläge für die offenen Lanes deiner Mitspieler.
+- **Dein Pick:** Einschätzung gegen jeden Gegner.
+- **Champion-Details** (öffnen sich als Fenster): Counter, „stark gegen“, Runen, Beschwörerzauber, Items pro Lane, Matchup-Check mit Tipps und situativen Items, Link zu u.gg.
+- **Desktop-App:** liest den Champ-Select automatisch aus dem laufenden League-Client (nur lesend) und füllt alles selbst aus.
 
 Champion-, Item-, Runen- und Zauberdaten (inkl. Bilder) kommen **live von Riots offizieller Data Dragon** und werden bei jedem neuen Patch automatisch aktualisiert und lokal gecached (danach auch offline nutzbar).
 Die Counter-/Build-Zuordnungen sind kuratierte Erfahrungswerte in `src/data/champions.js` und `src/data/builds.js` – du kannst sie dort jederzeit anpassen.

@@ -21,10 +21,7 @@ const S = {
   current: null,
   currentRole: null,
   matchEnemy: null,
-  roleFilter: 'all',
-  finderEnemy: null,
-  finderRole: 'top',
-  lcu: null,
+  draft: null,
 };
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -99,7 +96,7 @@ async function init() {
     data = await loadData();
   } catch (e) {
     $('#patch').textContent = 'Fehler beim Laden';
-    $('#champEmpty').innerHTML = `<h2>Daten konnten nicht geladen werden</h2><p>${esc(e.message || e)}</p><p>Beim ersten Start wird eine Internetverbindung benötigt.</p>`;
+    $('#results').innerHTML = `<div class="panel"><h3>Daten konnten nicht geladen werden</h3><p>${esc(e.message || e)}</p><p>Beim ersten Start wird eine Internetverbindung benötigt.</p></div>`;
     return;
   }
   S.version = data.version;
@@ -111,13 +108,9 @@ async function init() {
   S.runes = data.runes;
   S.spells = data.summoners.data;
   $('#patch').textContent = `Patch ${data.version}${data.offline ? ' · offline (Cache)' : ''}`;
-  renderGrid();
-  renderFinder();
-  setupManualCs();
+  setupSearch();
+  setupDraft();
   setupLcu();
-  const last = store.get('lastChamp', null);
-  if (last && S.champs[last]) openChampion(last);
-  else if (isMobile()) setListOpen(true);
 }
 
 // ---------------------------------------------------------------------------
@@ -235,26 +228,6 @@ function teamScore(c, enemies, pos) {
   return { c, pos, score: Math.round(total * 10) / 10, good, bad };
 }
 
-function enemySummary(enemies) {
-  const n = { AD: 0, AP: 0, tank: 0, assassin: 0, heal: 0, cc: 0 };
-  for (const e of enemies) {
-    const a = window.BUILDS[S.db[e].arch] || window.BUILDS.bruiser;
-    if (a.dmg === 'AD') n.AD++; else if (a.dmg === 'AP') n.AP++;
-    if (GROUP[S.db[e].arch] === 'tank') n.tank++;
-    if (GROUP[S.db[e].arch] === 'assassin') n.assassin++;
-    if (window.HEAL_HEAVY.has(e)) n.heal++;
-    if (window.CC_HEAVY.has(e)) n.cc++;
-  }
-  const tips = [];
-  if (n.AD >= 3) tips.push(`${n.AD}× AD-Schaden → Rüstung lohnt sich (Plated Steelcaps, Randuin, Thornmail)`);
-  if (n.AP >= 3) tips.push(`${n.AP}× AP-Schaden → Magieresistenz lohnt sich (Mercury, Force of Nature, Maw)`);
-  if (n.tank >= 2) tips.push(`${n.tank} Tanks → Prozent-Schaden einplanen (Black Cleaver, BotRK, Liandry, Lord Dominik)`);
-  if (n.assassin >= 2) tips.push(`${n.assassin} Assassinen → nicht allein rumlaufen, ggf. Zhonya / Guardian Angel / Death's Dance`);
-  if (n.heal >= 2) tips.push(`${n.heal} Champions mit viel Heilung → Anti-Heal früh kaufen`);
-  if (n.cc >= 3) tips.push(`Viel Kontrolle (${n.cc}) → Mercury's Treads / Tenacity`);
-  return tips;
-}
-
 const strengthLabel = (v, good) => (v >= 4 ? (good ? 'Hart-Counter' : 'Countert dich hart') : v >= 2.5 ? (good ? 'Guter Pick' : 'Countert dich') : (good ? 'Leichter Vorteil' : 'Leicht im Nachteil'));
 
 // ---------------------------------------------------------------------------
@@ -287,79 +260,267 @@ function buildFor(id, role) {
   return { arch: a, core, late, starter, boots, keystone, primary, secondary, spells };
 }
 
+
 // ---------------------------------------------------------------------------
-// Sidebar
+// Grundaufbau / Events
 // ---------------------------------------------------------------------------
-const isMobile = () => window.matchMedia('(max-width: 760px), (pointer: coarse)').matches;
-const setListOpen = (open) => document.body.classList.toggle('list-open', open);
+function normalize(s) { return s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, ''); }
 
 function setupStaticUi() {
-  $('#listToggle').addEventListener('click', () => setListOpen(!document.body.classList.contains('list-open')));
-  $('#tabs').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-view]');
-    if (b) showView(b.dataset.view);
-  });
-  const rf = $('#roleFilter');
-  rf.innerHTML = `<button data-role="all" class="active">Alle</button>` + ROLES.map(([k, n]) => `<button data-role="${k}">${n}</button>`).join('');
-  rf.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    S.roleFilter = b.dataset.role;
-    rf.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
-    renderGrid();
-  });
-  $('#search').addEventListener('input', renderGrid);
-  $('#search').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      const first = $('#champGrid .champ-tile');
-      if (first) openChampion(first.dataset.id);
-    }
-  });
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-open]');
-    if (t) { openChampion(t.dataset.open, t.dataset.role || null, t.dataset.vs || null); return; }
-    const m = e.target.closest('[data-vs-only]');
-    if (m) { setMatchup(m.dataset.vsOnly); }
+    if (t) openChampion(t.dataset.open, t.dataset.role || null, t.dataset.vs || null);
   });
+  $('#sheetClose').addEventListener('click', () => closeChampion());
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) closeChampion(); });
+  // Zurück-Taste (Handy/Browser) schließt das Champion-Fenster
+  window.addEventListener('popstate', () => { if (!$('#sheet').hidden) hideSheet(); });
   setupTooltip();
 }
 
-function showView(v) {
-  setListOpen(false);
-  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
-  document.querySelectorAll('.view').forEach((s) => s.classList.toggle('active', s.id === `view-${v}`));
-}
-
-function normalize(s) { return s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, ''); }
-
-function renderGrid() {
-  const q = normalize($('#search').value || '');
-  const list = Object.values(S.champs)
-    .filter((c) => !q || normalize(c.name).includes(q) || normalize(c.id).includes(q))
-    .filter((c) => S.roleFilter === 'all' || S.db[c.id].roles.includes(S.roleFilter))
-    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
-  $('#champGrid').innerHTML = list.map((c) => `
-    <button class="champ-tile${c.id === S.current ? ' active' : ''}" data-id="${c.id}" data-open="${c.id}" ${S.roleFilter !== 'all' ? `data-role="${S.roleFilter}"` : ''} title="${esc(c.name)}">
-      <img src="${champImg(c.id)}" alt="" loading="lazy"><span>${esc(c.name)}</span>
-    </button>`).join('') || '<p class="none">Kein Champion gefunden.</p>';
+function setupSearch() {
+  const mount = () => makePicker($('#searchPicker'), (id) => { openChampion(id); mount(); }, null, 'Champion suchen …');
+  mount();
 }
 
 // ---------------------------------------------------------------------------
-// Champion-Seite
+// Draft (eine Seite): meine Lane, mein Team, Gegnerteam, Pool
+// ---------------------------------------------------------------------------
+const emptyDraft = (old = {}) => ({
+  myLane: old.myLane || 'jungle',
+  allies: { top: null, jungle: null, mid: null, adc: null, support: null },
+  enemies: [null, null, null, null, null],
+  pool: old.pool || [],
+});
+
+function setupDraft() {
+  const saved = store.get('draft', null);
+  const old = store.get('cs', null); // Pool aus älterer Version übernehmen
+  S.draft = saved ? { ...emptyDraft(saved), ...saved } : emptyDraft({ pool: old?.pool || [], myLane: old?.pos !== 'all' ? old?.pos : 'jungle' });
+  $('#draftReset').addEventListener('click', () => { S.draft = emptyDraft(S.draft); renderDraft(); });
+  $('#draft').addEventListener('click', (e) => {
+    const lane = e.target.closest('[data-lane]');
+    if (lane) { S.draft.myLane = lane.dataset.lane; renderDraft(); return; }
+    const clr = e.target.closest('[data-clear]');
+    if (clr) {
+      const [side, k] = clr.dataset.clear.split(':');
+      if (side === 'a') S.draft.allies[k] = null; else S.draft.enemies[+k] = null;
+      renderDraft();
+      return;
+    }
+    const pr = e.target.closest('[data-pool-rm]');
+    if (pr) { S.draft.pool = S.draft.pool.filter((x) => x !== pr.dataset.poolRm); renderDraft(); }
+  });
+  renderDraft();
+}
+
+function renderDraft() {
+  const d = S.draft;
+  store.set('draft', d);
+  $('#myLane').innerHTML = [...ROLES, ['all', 'Egal']].map(([k, n]) =>
+    `<button data-lane="${k}" class="${k === d.myLane ? 'active' : ''}">${n}</button>`).join('');
+
+  $('#allySlots').innerHTML = ROLES.map(([r, n]) => {
+    const me = r === d.myLane;
+    return `<div class="slot${me ? ' me' : ''}"><span class="slot-lane">${me ? 'Du' : n}</span>
+      <div class="picker" id="ally-${r}"></div>
+      <button class="cs-clear" data-clear="a:${r}" aria-label="${n} leeren">×</button></div>`;
+  }).join('');
+  ROLES.forEach(([r, n]) => makePicker($(`#ally-${r}`), (id) => { d.allies[r] = id; renderDraft(); }, d.allies[r],
+    r === d.myLane ? `Dein Pick (${n}) – noch offen` : `${n} …`, r));
+
+  $('#enemySlots').innerHTML = d.enemies.map((_, i) => `<div class="slot"><span class="slot-lane">${i + 1}</span>
+      <div class="picker" id="enemy-${i}"></div>
+      <button class="cs-clear" data-clear="e:${i}" aria-label="Gegner ${i + 1} leeren">×</button></div>`).join('');
+  d.enemies.forEach((id, i) => makePicker($(`#enemy-${i}`), (pick) => { d.enemies[i] = pick; renderDraft(); }, id, `Gegner ${i + 1} …`));
+
+  $('#poolCount').textContent = d.pool.length ? `(${d.pool.map(champName).join(', ')})` : '';
+  $('#poolChips').innerHTML = d.pool.filter((c) => S.champs[c]).map((c) =>
+    `<button class="chip" data-pool-rm="${c}" title="Aus Pool entfernen"><img src="${champImg(c)}" alt="">${esc(champName(c))} <span>×</span></button>`).join('')
+    || '<span class="small">Noch leer – füge deine Main-Champions hinzu (z. B. Lee Sin, Vi).</span>';
+  makePicker($('#poolAdd'), (id) => { if (!d.pool.includes(id)) d.pool.push(id); renderDraft(); }, null, 'Champion zum Pool hinzufügen …');
+
+  renderResults();
+}
+
+// ---------------------------------------------------------------------------
+// Teamzusammenstellung: was fehlt meinem Team?
+// ---------------------------------------------------------------------------
+const dmgOf = (c) => (window.BUILDS[S.db[c].arch] || window.BUILDS.bruiser).dmg;
+const PCT_DMG = new Set(['duelist', 'marksman_onhit', 'ap_dps', 'ap_bruiser']);
+
+function teamNeeds(allies, enemies) {
+  const needs = [];
+  const g = (c) => GROUP[S.db[c].arch];
+  const ap = allies.filter((c) => dmgOf(c) === 'AP').length;
+  const ad = allies.filter((c) => dmgOf(c) === 'AD').length;
+  const front = allies.reduce((s, c) => s + (g(c) === 'tank' ? 1 : ['bruiser', 'ap_bruiser'].includes(S.db[c].arch) ? 0.5 : 0), 0);
+  const engage = allies.filter((c) => g(c) === 'tank' || window.CC_HEAVY.has(c)).length;
+  const enemySquishy = enemies.filter((c) => g(c) === 'squishy').length;
+  const enemyDivers = enemies.filter((c) => g(c) === 'assassin' || ['duelist', 'crit_fighter', 'bruiser'].includes(S.db[c].arch)).length;
+  const enemyTanks = enemies.filter((c) => g(c) === 'tank').length;
+
+  if (allies.length >= 2 && ap === 0) needs.push({ key: 'ap', label: 'Magieschaden (AP)', why: 'Euer Team macht nur AD-Schaden – der Gegner kauft sonst einfach Rüstung.', w: 2, fit: (c) => (dmgOf(c) === 'AP' ? 1 : 0) });
+  if (allies.length >= 2 && ad === 0) needs.push({ key: 'ad', label: 'Körperlicher Schaden (AD)', why: 'Euer Team macht nur AP-Schaden.', w: 2, fit: (c) => (dmgOf(c) === 'AD' ? 1 : 0) });
+  if (allies.length >= 1 && front < 1) needs.push({ key: 'tank', label: 'Tank / Frontline', why: 'Niemand kann vorne Schaden einstecken.', w: 2.5, fit: (c) => (g(c) === 'tank' ? 1 : ['bruiser', 'ap_bruiser'].includes(S.db[c].arch) ? 0.5 : 0) });
+  if (allies.length >= 1 && engage < 1) needs.push({ key: 'engage', label: 'Engage / Kontrolle', why: 'Niemand kann Kämpfe starten oder Gegner festhalten.', w: 1.5, fit: (c) => (g(c) === 'tank' || window.CC_HEAVY.has(c) ? 1 : 0) });
+  if (enemySquishy >= 3 && !allies.some((c) => g(c) === 'assassin')) needs.push({ key: 'assassin', label: 'Assassine', why: `Der Gegner hat ${enemySquishy} verwundbare Champions (Schützen/Magier).`, w: 1.5, fit: (c) => (g(c) === 'assassin' ? 1 : 0) });
+  if (enemyDivers >= 3 && !allies.some((c) => S.db[c].arch === 'enchanter' || g(c) === 'tank')) needs.push({ key: 'peel', label: 'Schutz (Peel)', why: `Der Gegner hat ${enemyDivers} Champions, die auf eure Backline springen.`, w: 1.5, fit: (c) => (S.db[c].arch === 'enchanter' || g(c) === 'tank' ? 1 : 0) });
+  if (enemyTanks >= 2 && !allies.some((c) => PCT_DMG.has(S.db[c].arch))) needs.push({ key: 'pct', label: 'Prozent-Schaden gegen Tanks', why: `Der Gegner hat ${enemyTanks} Tanks.`, w: 1.5, fit: (c) => (PCT_DMG.has(S.db[c].arch) ? 1 : 0) });
+  return needs;
+}
+
+// Gesamtbewertung eines Kandidaten: gegen Gegnerteam + was er meinem Team bringt
+function draftScore(c, lane, enemies, needs) {
+  const t = enemies.length ? teamScore(c, enemies, lane) : { c, pos: lane, score: 0, good: [], bad: [] };
+  let bonus = 0;
+  const fills = [];
+  for (const n of needs) {
+    const f = n.fit(c);
+    if (f > 0) { bonus += n.w * f; fills.push(f < 1 ? `etwas ${n.label}` : n.label); }
+  }
+  return { ...t, score: Math.round((t.score + bonus) * 10) / 10, vsScore: t.score, fills };
+}
+
+const scoreCls = (v) => (v >= 1 ? 'good' : v <= -1 ? 'bad' : 'mid');
+const signed = (v) => `${v > 0 ? '+' : ''}${v}`;
+
+function recCardHtml(r, showLane = false) {
+  const names = (ids) => ids.map(champName).join(', ');
+  return `<button class="centry rec ${scoreCls(r.score)}" data-open="${r.c}" data-role="${r.pos}">
+      <img src="${champImg(r.c)}" alt=""><div><div class="n">${esc(champName(r.c))} <span class="sc ${scoreCls(r.score)}">${signed(r.score)}</span>${showLane ? ` <span class="small">${ROLE_NAME[r.pos]}</span>` : ''}</div>
+      ${r.fills?.length ? `<div class="s fill">Bringt: ${esc(r.fills.join(', '))}</div>` : ''}
+      ${r.good.length ? `<div class="s good">Gut gegen: ${esc(names(r.good))}</div>` : ''}
+      ${r.bad.length ? `<div class="s bad">Schwer gegen: ${esc(names(r.bad))}</div>` : ''}</div></button>`;
+}
+
+function enemySummary(enemies) {
+  const n = { AD: 0, AP: 0, tank: 0, assassin: 0, heal: 0, cc: 0 };
+  for (const e of enemies) {
+    const dmg = dmgOf(e);
+    if (dmg === 'AD') n.AD++; else if (dmg === 'AP') n.AP++;
+    if (GROUP[S.db[e].arch] === 'tank') n.tank++;
+    if (GROUP[S.db[e].arch] === 'assassin') n.assassin++;
+    if (window.HEAL_HEAVY.has(e)) n.heal++;
+    if (window.CC_HEAVY.has(e)) n.cc++;
+  }
+  const tips = [];
+  if (n.AD >= 3) tips.push(`${n.AD}× AD-Schaden → Rüstung lohnt sich (Plated Steelcaps, Randuin, Thornmail)`);
+  if (n.AP >= 3) tips.push(`${n.AP}× AP-Schaden → Magieresistenz lohnt sich (Mercury, Force of Nature, Maw)`);
+  if (n.tank >= 2) tips.push(`${n.tank} Tanks → Prozent-Schaden einplanen (Black Cleaver, BotRK, Liandry, Lord Dominik)`);
+  if (n.assassin >= 2) tips.push(`${n.assassin} Assassinen → nicht allein rumlaufen, ggf. Zhonya / Guardian Angel / Death's Dance`);
+  if (n.heal >= 2) tips.push(`${n.heal} Champions mit viel Heilung → Anti-Heal früh kaufen`);
+  if (n.cc >= 3) tips.push(`Viel Kontrolle (${n.cc}) → Mercury's Treads / Tenacity`);
+  return tips;
+}
+
+// ---------------------------------------------------------------------------
+// Ergebnisse
+// ---------------------------------------------------------------------------
+function renderResults() {
+  const d = S.draft;
+  const out = $('#results');
+  const enemies = d.enemies.filter((e) => e && S.champs[e]);
+  const allyEntries = ROLES.map(([r]) => [r, d.allies[r]]).filter(([, c]) => c && S.champs[c]);
+  const myPick = d.myLane !== 'all' && S.champs[d.allies[d.myLane]] ? d.allies[d.myLane] : null;
+  const teammates = allyEntries.filter(([r]) => r !== d.myLane).map(([, c]) => c);
+  if (!enemies.length && !teammates.length && !myPick) {
+    out.innerHTML = `<div class="panel hint"><h3>So funktioniert's</h3>
+      <p>1. Wähle oben <b>deine Lane</b>. 2. Trag ein, was <b>dein Team</b> und der <b>Gegner</b> gepickt haben – ein paar Buchstaben reichen.
+      3. Hier erscheint sofort, <b>welchen Champion du picken solltest</b>: passend gegen das Gegnerteam und dazu, was deinem Team noch fehlt.</p>
+      <p class="small">Tipp: Antippen eines Champions öffnet Build, Runen, Counter und Matchup.</p></div>`;
+    return;
+  }
+  const taken = new Set([...enemies, ...allyEntries.map(([, c]) => c)]);
+  const needs = teamNeeds(teammates, enemies);
+  const openLanes = ROLES.map(([r]) => r).filter((r) => !d.allies[r]);
+  const candidates = (lane) => Object.keys(S.champs).filter((c) => S.db[c].roles.includes(lane) && !taken.has(c))
+    .map((c) => draftScore(c, lane, enemies, needs)).sort((a, b) => b.score - a.score);
+
+  let html = '';
+
+  // 1) Was dem Team fehlt
+  html += `<div class="panel"><h3>Was euer Team braucht</h3>${
+    needs.length
+      ? `<div class="needs">${needs.map((n) => `<div class="need"><b>${esc(n.label)}</b><span>${esc(n.why)}</span></div>`).join('')}</div>`
+      : `<p class="small">${teammates.length ? 'Euer Team wirkt ausgewogen – nimm einfach den stärksten Pick gegen den Gegner.' : 'Trag die Picks deines Teams ein, dann sehe ich, was noch fehlt (Tank, AP, Engage …).'}</p>`
+  }</div>`;
+
+  // 2) Empfehlung für mich
+  if (d.myLane !== 'all') {
+    const lane = d.myLane;
+    if (myPick) {
+      const mine = draftScore(myPick, lane, enemies, needs);
+      const card = (e) => {
+        const v = verdict(matchupScore(myPick, e) + archAdv(S.db[myPick].arch, S.db[e].arch));
+        return `<button class="centry ${v.cls}" data-open="${myPick}" data-role="${lane}" data-vs="${e}"><img src="${champImg(e)}" alt=""><div><div class="n">${esc(champName(e))}</div><div class="s ${v.cls}">${v.text}</div></div></button>`;
+      };
+      html += `<div class="panel list-good"><h3>Dein Pick: ${esc(champName(myPick))} · ${ROLE_NAME[lane]} <span class="sc ${scoreCls(mine.score)}">${signed(mine.score)}</span></h3>
+        ${mine.fills.length ? `<p class="small">Bringt deinem Team: ${esc(mine.fills.join(', '))}</p>` : ''}
+        <button class="btn" data-open="${myPick}" data-role="${lane}">Build &amp; Runen für ${esc(champName(myPick))}</button>
+        ${enemies.length ? `<h3 class="sub">Gegen jeden Gegner (antippen = Matchup-Tipps)</h3><div class="team">${enemies.map(card).join('')}</div>` : ''}</div>`;
+    } else {
+      const list = candidates(lane);
+      const poolList = d.pool.filter((c) => S.champs[c] && !taken.has(c) && S.db[c].roles.includes(lane))
+        .map((c) => draftScore(c, lane, enemies, needs)).sort((a, b) => b.score - a.score);
+      html += `<div class="panel list-good"><h3>Was du picken solltest – ${ROLE_NAME[lane]}</h3>
+        ${poolList.length ? `<h3 class="sub">Aus deinem Pool</h3><div class="clist wide">${poolList.map((r) => recCardHtml(r)).join('')}</div><h3 class="sub">Alle Champions</h3>` : ''}
+        <div class="clist wide">${list.filter((r) => r.score > 0 && !poolList.some((x) => x.c === r.c)).slice(0, 8).map((r) => recCardHtml(r)).join('') || '<p class="none">Noch keine klare Empfehlung – trag mehr Picks ein.</p>'}</div>
+        ${enemies.length ? (() => {
+          const avoid = list.filter((r) => r.score < 0).slice(-4).reverse();
+          return avoid.length ? `<h3 class="sub bad">Lieber nicht</h3><div class="clist wide">${avoid.map((r) => recCardHtml(r)).join('')}</div>` : '';
+        })() : ''}</div>`;
+    }
+  }
+
+  // 3) Andere offene Lanes (für dein Team bzw. wenn deine Lane egal ist)
+  const others = openLanes.filter((r) => r !== d.myLane);
+  if (others.length) {
+    const block = others.map((r) => `<div class="lane-block"><div class="lane-title">${ROLE_NAME[r]}</div>
+      <div class="clist wide">${candidates(r).filter((x) => x.score > 0).slice(0, 3).map((x) => recCardHtml(x)).join('') || '<p class="none">Keine klare Empfehlung.</p>'}</div></div>`).join('');
+    html += d.myLane === 'all'
+      ? `<div class="panel list-good"><h3>Beste Picks für die offenen Lanes</h3>${block}</div>`
+      : `<details class="panel"><summary><h3>Vorschläge für deine Mitspieler (offene Lanes)</h3></summary>${block}</details>`;
+  }
+
+  // 4) Gegner-Analyse
+  const tips = enemySummary(enemies);
+  if (tips.length) html += `<div class="panel"><h3>Gegnerteam-Analyse & Items</h3>${tips.map((t) => `<div class="tip">${esc(t)}</div>`).join('')}</div>`;
+
+  out.innerHTML = html;
+}
+
+// ---------------------------------------------------------------------------
+// Champion-Fenster (Build, Counter, Matchup)
 // ---------------------------------------------------------------------------
 function openChampion(id, role = null, vs = null) {
   if (!S.champs[id]) return;
   const d = S.db[id];
   S.current = id;
-  S.currentRole = role && d.roles.includes(role) ? role : role || d.roles[0];
-  if (!d.roles.includes(S.currentRole)) S.currentRole = d.roles[0];
+  S.currentRole = role && d.roles.includes(role) ? role : d.roles[0];
   if (vs !== null) S.matchEnemy = vs;
-  else if (S.matchEnemy === id) S.matchEnemy = null;
-  store.set('lastChamp', id);
-  showView('champion');
+  else if (S.matchEnemy === id || !S.matchEnemy) {
+    // Standard-Gegner: der passende Gegner aus dem Draft, falls vorhanden
+    const en = S.draft.enemies.filter(Boolean);
+    S.matchEnemy = en.find((e) => S.db[e].roles[0] === S.currentRole) || null;
+  }
   renderChampion();
-  document.querySelectorAll('.champ-tile').forEach((t) => t.classList.toggle('active', t.dataset.id === id));
-  $('.content').scrollTop = 0;
+  const sheet = $('#sheet');
+  if (sheet.hidden) {
+    sheet.hidden = false;
+    document.body.classList.add('sheet-open');
+    try { history.pushState({ sheet: 1 }, ''); } catch { /* egal */ }
+  }
+  $('#sheetBody').scrollTop = 0;
+}
+function hideSheet() {
+  $('#sheet').hidden = true;
+  document.body.classList.remove('sheet-open');
+  $('#tooltip').hidden = true;
+}
+function closeChampion() {
+  if ($('#sheet').hidden) return;
+  if (history.state && history.state.sheet) history.back(); else hideSheet();
 }
 
 function uggUrl(id, role) {
@@ -382,9 +543,7 @@ function renderChampion() {
   const bad = sortedByRole(countersOf(id), role).slice(0, 10);
   const good = sortedByRole(strongVs(id), role).slice(0, 10);
 
-  $('#champEmpty').hidden = true;
   const page = $('#champPage');
-  page.hidden = false;
   page.innerHTML = `
     <div class="hero" style="background-image:url('${CDN}/img/champion/splash/${id}_0.jpg')">
       <img class="portrait" src="${champImg(id)}" alt="">
@@ -451,12 +610,6 @@ function renderChampion() {
   renderMatchup();
 }
 
-function setMatchup(enemy) {
-  S.matchEnemy = enemy;
-  renderChampion();
-  $('#matchupPanel')?.scrollIntoView({ behavior: 'smooth' });
-}
-
 function counterItemsFor(me, enemy) {
   const mine = window.BUILDS[S.db[me].arch] || window.BUILDS.bruiser;
   const theirs = window.BUILDS[S.db[enemy].arch] || window.BUILDS.bruiser;
@@ -501,7 +654,7 @@ function renderMatchup() {
 // ---------------------------------------------------------------------------
 // Champion-Auswahl (Suchfeld mit Dropdown)
 // ---------------------------------------------------------------------------
-function makePicker(root, onPick, selected, placeholder) {
+function makePicker(root, onPick, selected, placeholder, preferRole = null) {
   root.innerHTML = `
     <div class="sel">${selected && S.champs[selected] ? `<img src="${champImg(selected)}" alt="">` : ''}
       <input class="search" placeholder="${esc(placeholder)}" value="${selected && S.champs[selected] ? esc(champName(selected)) : ''}" autocomplete="off">
@@ -513,7 +666,8 @@ function makePicker(root, onPick, selected, placeholder) {
     matches = Object.values(S.champs).filter((c) => !q || normalize(c.name).includes(q) || normalize(c.id).includes(q))
       .sort((a, b) => {
         const as = normalize(a.name).startsWith(q) ? 0 : 1, bs = normalize(b.name).startsWith(q) ? 0 : 1;
-        return as - bs || a.name.localeCompare(b.name, 'de');
+        const ar = preferRole && S.db[a.id].roles.includes(preferRole) ? 0 : 1, br = preferRole && S.db[b.id].roles.includes(preferRole) ? 0 : 1;
+        return as - bs || ar - br || a.name.localeCompare(b.name, 'de');
       }).slice(0, 40);
     hl = 0;
     dd.innerHTML = matches.map((c, i) => `<button data-p="${c.id}" class="${i === 0 ? 'hl' : ''}"><img src="${champImg(c.id)}" alt="">${esc(c.name)}</button>`).join('');
@@ -538,207 +692,50 @@ function makePicker(root, onPick, selected, placeholder) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Counter-Finder
-// ---------------------------------------------------------------------------
-function renderFinder() {
-  makePicker($('#finderPicker'), (id) => {
-    S.finderEnemy = id;
-    if (!S.db[id].roles.includes(S.finderRole)) S.finderRole = S.db[id].roles[0];
-    renderFinder();
-  }, S.finderEnemy, 'Gegnerischen Champion wählen …');
-  const fr = $('#finderRoles');
-  fr.innerHTML = ROLES.map(([k, n]) => `<button data-r="${k}" class="${k === S.finderRole ? 'active' : ''}">${n}</button>`).join('');
-  fr.onclick = (e) => {
-    const b = e.target.closest('button[data-r]');
-    if (b) { S.finderRole = b.dataset.r; renderFinder(); }
-  };
-  const out = $('#finderResult');
-  const enemy = S.finderEnemy;
-  if (!enemy) { out.innerHTML = ''; return; }
-  const role = S.finderRole;
-  const strict = (map) => [...map.entries()].filter(([c]) => S.db[c].roles.includes(role)).sort((a, b) => b[1] - a[1]);
-  const picks = strict(countersOf(enemy));
-  const avoid = strict(strongVs(enemy));
-  const entry = ([id, v], good) => `<button class="centry ${good ? 'good' : 'bad'}" data-open="${id}" data-role="${role}" data-vs="${enemy}">
-      <img src="${champImg(id)}" alt=""><div><div class="n">${esc(champName(id))}</div><div class="s">${good ? strengthLabel(v, true) : 'Wird gecountert'}</div></div></button>`;
-  out.innerHTML = `
-    <div class="panel list-good">
-      <h3>Beste Counter gegen ${esc(champName(enemy))} – ${ROLE_NAME[role]}</h3>
-      <div class="clist">${picks.map((p) => entry(p, true)).join('') || '<p class="none">Keine Lane-spezifischen Daten. Versuche eine andere Lane.</p>'}</div>
-    </div>
-    <div class="panel list-bad">
-      <h3>Lieber nicht picken (${esc(champName(enemy))} ist stark gegen)</h3>
-      <div class="clist">${avoid.map((p) => entry(p, false)).join('') || '<p class="none">Keine Daten.</p>'}</div>
-    </div>
-    <p class="small">Klick auf einen Champion öffnet dessen Build inklusive Matchup gegen ${esc(champName(enemy))}.</p>`;
-}
 
 // ---------------------------------------------------------------------------
-// Live Champ-Select (League Client)
+// League Client (nur Desktop-App): füllt den Draft automatisch aus
 // ---------------------------------------------------------------------------
-// Manueller Champ-Select (funktioniert überall, auch im Browser / am Handy)
-function setupManualCs() {
-  S.cs = store.get('cs', null) || { pos: 'mid', me: null, enemies: [null, null, null, null, null] };
-  S.cs.pool = S.cs.pool || [];
-  $('#csReset').onclick = () => { S.cs = { pos: S.cs.pos, pool: S.cs.pool, me: null, enemies: [null, null, null, null, null] }; renderManualCs(); };
-  $('#manualPanel').addEventListener('click', (e) => {
-    const pr = e.target.closest('[data-pool-rm]');
-    if (pr) { S.cs.pool = S.cs.pool.filter((x) => x !== pr.dataset.poolRm); renderManualCs(); return; }
-    const b = e.target.closest('[data-cs-clear]');
-    if (!b) return;
-    const k = b.dataset.csClear;
-    if (k === 'me') S.cs.me = null; else S.cs.enemies[+k] = null;
-    renderManualCs();
-  });
-  renderManualCs();
-}
-
-function renderManualCs() {
-  const cs = S.cs;
-  store.set('cs', cs);
-  const rr = $('#csRoles');
-  rr.innerHTML = [['all', 'Alle Lanes'], ...ROLES].map(([k, n]) => `<button data-r="${k}" class="${k === cs.pos ? 'active' : ''}">${n}</button>`).join('');
-  rr.onclick = (e) => { const b = e.target.closest('button[data-r]'); if (b) { cs.pos = b.dataset.r; renderManualCs(); } };
-  makePicker($('#csMe'), (id) => { cs.me = id; renderManualCs(); }, cs.me, 'Noch nicht gewählt …');
-  $('#csPool').innerHTML = cs.pool.filter((c) => S.champs[c]).map((c) =>
-    `<button class="chip" data-pool-rm="${c}" title="Aus Pool entfernen"><img src="${champImg(c)}" alt="">${esc(champName(c))} <span>×</span></button>`).join('')
-    || '<span class="small">Noch leer – füge deine Main-Champions hinzu.</span>';
-  makePicker($('#csPoolAdd'), (id) => { if (!cs.pool.includes(id)) cs.pool.push(id); renderManualCs(); }, null, 'Champion zum Pool hinzufügen …');
-  $('#csEnemies').innerHTML = cs.enemies.map((_, i) =>
-    `<div class="cs-slot"><div class="picker" id="csE${i}"></div><button class="cs-clear" data-cs-clear="${i}" aria-label="Entfernen">×</button></div>`).join('');
-  cs.enemies.forEach((id, i) => makePicker($(`#csE${i}`), (pick) => { cs.enemies[i] = pick; renderManualCs(); }, id, `Gegner ${i + 1} …`));
-  const enemies = cs.enemies.filter((e) => e && S.champs[e]);
-  const myId = cs.me && S.champs[cs.me] ? cs.me : null;
-  const out = $('#manualResult');
-  if (!myId && !enemies.length) { out.innerHTML = ''; return; }
-  renderChampSelect(out, myId, cs.pos, enemies, [], cs.pool);
-}
-
 function setupLcu() {
-  const toggle = $('#lcuToggle'), auto = $('#lcuAutoOpen');
-  if (!window.api || !window.api.enableLcu) {
-    $('#lcuPanel').hidden = true; // Browser darf nicht auf den League-Client zugreifen
-    $('#lcuDot').hidden = true;
-    return;
-  }
+  if (!window.api || !window.api.enableLcu) return; // Browser darf nicht auf den Client zugreifen
+  const box = $('#lcuBox');
+  box.hidden = false;
+  const toggle = $('#lcuToggle');
   toggle.checked = store.get('lcuOn', true);
-  auto.checked = store.get('lcuAuto', true);
   toggle.onchange = () => { store.set('lcuOn', toggle.checked); window.api.enableLcu(toggle.checked); };
-  auto.onchange = () => store.set('lcuAuto', auto.checked);
   window.api.onLcuUpdate(onLcu);
   window.api.enableLcu(toggle.checked);
 }
 
 function onLcu(p) {
-  const dot = $('#lcuDot'), st = $('#lcuStatus'), out = $('#liveResult');
-  const prev = S.lcu;
-  S.lcu = p;
-  dot.className = 'dot' + (p.status === 'champ-select' ? ' on' : p.status === 'connected' ? ' wait' : '');
   const msg = {
     off: 'Aus',
-    'no-client': 'League-Client nicht gefunden – starte den Client.',
-    connected: 'Mit Client verbunden – warte auf Champ-Select …',
-    'champ-select': 'Champ-Select erkannt!',
+    'no-client': 'Client nicht gefunden',
+    connected: 'Verbunden – warte auf Champ-Select',
+    'champ-select': 'Champ-Select erkannt – Draft wird automatisch ausgefüllt',
   };
-  st.textContent = msg[p.status] || p.status;
-  if (p.status !== 'champ-select') { out.innerHTML = ''; return; }
-
-  const myId = S.byKey[p.myChampionId];
-  const pos = LCU_POS[p.myPosition] || (myId ? S.db[myId].roles[0] : 'mid');
-  const enemies = p.enemies.map((k) => S.byKey[k]).filter(Boolean);
-  const allies = p.allies.map((k) => S.byKey[k]).filter(Boolean);
-
-  // Neuer Champion im Champ-Select -> automatisch öffnen
-  if (myId && $('#lcuAutoOpen').checked && (!prev || prev.myChampionId !== p.myChampionId)) {
-    openChampion(myId, pos);
+  $('#lcuStatus').textContent = msg[p.status] || p.status;
+  $('#lcuDot').className = 'dot' + (p.status === 'champ-select' ? ' on' : p.status === 'connected' ? ' wait' : '');
+  if (p.status !== 'champ-select') return;
+  const d = S.draft;
+  const myLane = LCU_POS[p.myPosition];
+  if (myLane) d.myLane = myLane;
+  const allies = { top: null, jungle: null, mid: null, adc: null, support: null };
+  const free = [];
+  for (const a of p.allies || []) {
+    const id = S.byKey[a.championId];
+    if (!id) continue;
+    const lane = LCU_POS[a.position];
+    if (lane && !allies[lane]) allies[lane] = id; else free.push(id);
   }
-
-  renderChampSelect(out, myId, pos, enemies, allies, (S.cs && S.cs.pool) || []);
-}
-
-const scoreCls = (v) => (v >= 1 ? 'good' : v <= -1 ? 'bad' : 'mid');
-function recCardHtml(r, showLane = false) {
-  const names = (ids) => ids.map(champName).join(', ');
-  return `<button class="centry rec ${scoreCls(r.score)}" data-open="${r.c}" data-role="${r.pos}">
-      <img src="${champImg(r.c)}" alt=""><div><div class="n">${esc(champName(r.c))} <span class="sc ${scoreCls(r.score)}">${r.score > 0 ? '+' : ''}${r.score}</span>${showLane ? ` <span class="small">${ROLE_NAME[r.pos]}</span>` : ''}</div>
-      ${r.good.length ? `<div class="s good">Gut gegen: ${esc(names(r.good))}</div>` : ''}
-      ${r.bad.length ? `<div class="s bad">Schwer gegen: ${esc(names(r.bad))}</div>` : ''}</div></button>`;
-}
-
-// "Alle Lanes": beste Counter gegen das Gegnerteam insgesamt und je Lane
-function renderAllLanes(out, myId, enemies, taken, pool) {
-  if (!enemies.length) {
-    out.innerHTML = myId ? `<div class="panel"><h3>Du: ${esc(champName(myId))}</h3><p class="none">Trag die Gegner ein, um Counter zu sehen.</p></div>` : '';
-    return;
-  }
-  const byLane = ROLES.map(([r]) => {
-    const list = Object.keys(S.champs)
-      .filter((c) => S.db[c].roles.includes(r) && !taken.has(c))
-      .map((c) => teamScore(c, enemies, r))
-      .sort((a, b) => b.score - a.score);
-    return [r, list];
-  });
-  // Insgesamt: jeder Champion mit seiner besten Lane, einmal
-  const best = new Map();
-  for (const [, list] of byLane) for (const x of list) if (!best.has(x.c) || best.get(x.c).score < x.score) best.set(x.c, x);
-  const overall = [...best.values()].filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 8);
-  const poolScored = pool.filter((c) => S.champs[c] && !taken.has(c)).map((c) => best.get(c) || teamScore(c, enemies, S.db[c].roles[0])).sort((a, b) => b.score - a.score);
-  const tips = enemySummary(enemies);
-  const enemyChips = enemies.map((e) => `<button class="chip" data-open="${e}"><img src="${champImg(e)}" alt="">${esc(champName(e))}</button>`).join('');
-  out.innerHTML = `
-    <div class="panel"><h3>Gegnerteam</h3><div class="cs-pool">${enemyChips}</div></div>
-    ${poolScored.length ? `<div class="panel list-good"><h3>Dein Pool gegen dieses Team – Bester zuerst</h3>
-      <div class="clist wide">${poolScored.map((r) => recCardHtml(r, true)).join('')}</div></div>` : ''}
-    <div class="panel list-good"><h3>Beste Counter gegen alle Gegner – insgesamt</h3>
-      <p class="small">Jeder Champion wird gegen alle eingetragenen Gegner bewertet (direkte Matchups + Klassen-Vorteile) – in seiner stärksten Lane.</p>
-      <div class="clist wide">${overall.map((r) => recCardHtml(r, true)).join('') || '<p class="none">Keine klaren Counter gefunden.</p>'}</div></div>
-    ${byLane.map(([r, list]) => `<div class="panel list-good"><h3>Beste Counter – ${ROLE_NAME[r]}</h3>
-      <div class="clist wide">${list.slice(0, 4).filter((x) => x.score > 0).map((x) => recCardHtml(x)).join('') || '<p class="none">Keine klaren Vorteile in dieser Lane.</p>'}</div></div>`).join('')}
-    ${tips.length ? `<div class="panel"><h3>Gegnerteam-Analyse</h3>${tips.map((t) => `<div class="tip">${esc(t)}</div>`).join('')}</div>` : ''}
-  `;
-}
-
-function renderChampSelect(out, myId, pos, enemies, allies = [], pool = []) {
-  const taken = new Set([...enemies, ...allies]);
-  if (pos === 'all') return renderAllLanes(out, myId, enemies, taken, pool);
-  const scored = enemies.length
-    ? Object.keys(S.champs).filter((c) => S.db[c].roles.includes(pos) && !taken.has(c)).map((c) => teamScore(c, enemies, pos))
-    : [];
-  const recs = scored.filter((r) => r.score > 0).sort((a, b) => b.score - a.score).slice(0, 10);
-  const avoid = scored.filter((r) => r.score < 0).sort((a, b) => a.score - b.score).slice(0, 6);
-  const poolScored = enemies.length ? pool.filter((c) => S.champs[c] && !taken.has(c)).map((c) => teamScore(c, enemies, pos)).sort((a, b) => b.score - a.score) : [];
-  const names = (ids) => ids.map(champName).join(', ');
-  const scoreCls = (v) => (v >= 1 ? 'good' : v <= -1 ? 'bad' : 'mid');
-  const recCard = (r) => `<button class="centry rec ${scoreCls(r.score)}" data-open="${r.c}" data-role="${r.pos}">
-      <img src="${champImg(r.c)}" alt=""><div><div class="n">${esc(champName(r.c))} <span class="sc ${scoreCls(r.score)}">${r.score > 0 ? '+' : ''}${r.score}</span></div>
-      ${r.good.length ? `<div class="s good">Gut gegen: ${esc(names(r.good))}</div>` : ''}
-      ${r.bad.length ? `<div class="s bad">Schwer gegen: ${esc(names(r.bad))}</div>` : ''}</div></button>`;
-
-  const card = (e) => {
-    const v = myId ? verdict(matchupScore(myId, e) + archAdv(S.db[myId].arch, S.db[e].arch)) : null;
-    return `<button class="centry ${v ? v.cls : ''}" ${myId ? `data-open="${myId}" data-role="${pos}" data-vs="${e}"` : `data-open="${e}"`}>
-      <img src="${champImg(e)}" alt=""><div><div class="n">${esc(champName(e))}</div>
-      ${v ? `<div class="s ${v.cls}">${v.text}</div>` : ''}</div></button>`;
-  };
-  const mine = myId && enemies.length ? teamScore(myId, enemies, pos) : null;
-  const tips = enemySummary(enemies);
-  out.innerHTML = `
-    ${poolScored.length ? `<div class="panel list-good"><h3>Dein Pool gegen dieses Team – Bester zuerst</h3>
-      <div class="clist wide">${poolScored.map(recCard).join('')}</div></div>` : ''}
-    ${enemies.length ? `<div class="panel list-good"><h3>Beste Picks gegen das ganze Gegnerteam – ${ROLE_NAME[pos]}</h3>
-      <p class="small">Bewertet jeden Champion gegen alle eingetragenen Gegner: direkte Matchups (gleiche Lane zählt stärker) plus Klassen-Vorteile (z. B. Assassine gegen Schützen, Tank gegen Assassinen).</p>
-      <div class="clist wide">${recs.map(recCard).join('') || '<p class="none">Keine klaren Vorteile gefunden.</p>'}</div></div>` : ''}
-    ${avoid.length ? `<div class="panel list-bad"><h3>Lieber nicht picken</h3>
-      <div class="clist wide">${avoid.map(recCard).join('')}</div></div>` : ''}
-    ${tips.length ? `<div class="panel"><h3>Gegnerteam-Analyse</h3>${tips.map((t) => `<div class="tip">${esc(t)}</div>`).join('')}</div>` : ''}
-    <div class="panel">
-      <h3>Du: ${myId ? esc(champName(myId)) : 'noch kein Pick'} · ${ROLE_NAME[pos] || ''}${mine ? ` <span class="sc ${scoreCls(mine.score)}">${mine.score > 0 ? '+' : ''}${mine.score}</span>` : ''}</h3>
-      ${myId ? `<button class="btn" data-open="${myId}" data-role="${pos}">Build für ${esc(champName(myId))} öffnen</button>` : ''}
-      <h3 style="margin-top:14px">Gegnerteam ${myId ? '(Klick = Matchup-Details)' : ''}</h3>
-      <div class="team">${enemies.map(card).join('') || '<p class="none">Gegner hat noch nicht gepickt.</p>'}</div>
-    </div>
-  `;
+  const mine = S.byKey[p.myChampionId];
+  if (mine && d.myLane !== 'all') allies[d.myLane] = mine;
+  // Picks ohne bekannte Position (z. B. Normal Draft) auf freie Plätze verteilen
+  for (const id of free) { const lane = ROLES.map(([r]) => r).find((r) => !allies[r] && r !== d.myLane); if (lane) allies[lane] = id; }
+  d.allies = allies;
+  const enemies = (p.enemies || []).map((k) => S.byKey[k]).filter(Boolean);
+  d.enemies = [0, 1, 2, 3, 4].map((i) => enemies[i] || null);
+  renderDraft();
 }
 
 // ---------------------------------------------------------------------------
