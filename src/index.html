@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; img-src 'self' data: https://ddragon.leagueoflegends.com; connect-src https://ddragon.leagueoflegends.com; style-src 'self' 'unsafe-inline'; script-src 'self'" />
   <title>Rift Counter</title>
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=10" />
 </head>
 <body>
   <header class="topbar">
@@ -20,50 +20,40 @@
   <main class="page">
     <section class="panel draft" id="draft">
       <div class="draft-head">
-        <h2>Champ-Select</h2>
-        <button class="btn ghost" id="draftReset">Neues Spiel</button>
+        <div class="roles" id="myLane" aria-label="Meine Lane"></div>
+        <button class="btn ghost" id="draftReset" title="Neues Spiel – alles leeren">↺ Neu</button>
       </div>
 
       <div class="lcu-box" id="lcuBox" hidden>
-        <label class="switch"><input type="checkbox" id="lcuToggle" /> Automatisch aus dem League-Client lesen</label>
+        <label class="switch"><input type="checkbox" id="lcuToggle" /> Aus Client lesen</label>
         <span class="lcu-status"><span class="dot" id="lcuDot"></span> <span id="lcuStatus">Aus</span></span>
       </div>
 
-      <div class="cs-label">Meine Lane</div>
-      <div class="roles" id="myLane"></div>
-
       <div class="teams">
-        <div class="team-col ally">
-          <div class="team-title">Mein Team</div>
-          <div id="allySlots"></div>
-        </div>
-        <div class="team-col enemy">
-          <div class="team-title">Gegnerteam</div>
-          <div id="enemySlots"></div>
-        </div>
+        <div class="team-col ally"><div class="team-title">Mein Team</div><div id="allySlots"></div></div>
+        <div class="team-col enemy"><div class="team-title">Gegner</div><div id="enemySlots"></div></div>
       </div>
 
       <details class="pool">
-        <summary>Mein Champion-Pool <span class="small" id="poolCount"></span></summary>
-        <div class="cs-pool" id="poolChips"></div>
-        <div class="picker" id="poolAdd"></div>
+        <summary>★ Pool <span class="small" id="poolCount"></span></summary>
+        <div class="pool-row"><div class="cs-pool" id="poolChips"></div><div class="picker" id="poolAdd"></div></div>
       </details>
     </section>
 
     <section id="results"></section>
 
-    <p class="disclaimer">Counter- und Build-Daten sind kuratierte Erfahrungswerte und ändern sich mit Patches. Champion-, Item- und Runendaten kommen live von Riot (Data Dragon). Rift Counter ist nicht mit Riot Games verbunden.</p>
+    <p class="disclaimer">Matchup-Daten sind Erfahrungswerte · Champions/Items live von Riot · nicht mit Riot Games verbunden</p>
   </main>
 
   <div class="sheet" id="sheet" hidden>
-    <div class="sheet-bar"><button class="btn" id="sheetClose">← Zurück zum Champ-Select</button></div>
+    <div class="sheet-bar"><button class="btn" id="sheetClose">← Zurück</button></div>
     <div class="sheet-body" id="sheetBody"><div class="sheet-inner" id="champPage"></div></div>
   </div>
 
   <div class="tooltip" id="tooltip" hidden></div>
 
-  <script src="data/builds.js?v=8"></script>
-  <script src="data/champions.js?v=8"></script>
-  <script src="app.js?v=8"></script>
+  <script src="data/builds.js?v=10"></script>
+  <script src="data/champions.js?v=10"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

@@ -317,17 +317,17 @@ function setupDraft() {
 function renderDraft() {
   const d = S.draft;
   store.set('draft', d);
-  $('#myLane').innerHTML = [...ROLES, ['all', 'Egal']].map(([k, n]) =>
+  $('#myLane').innerHTML = [...ROLES.map(([k]) => [k, ROLE_SHORT[k]]), ['all', 'Egal']].map(([k, n]) =>
     `<button data-lane="${k}" class="${k === d.myLane ? 'active' : ''}">${n}</button>`).join('');
 
   $('#allySlots').innerHTML = ROLES.map(([r, n]) => {
     const me = r === d.myLane;
-    return `<div class="slot${me ? ' me' : ''}"><span class="slot-lane">${me ? 'Du' : n}</span>
+    return `<div class="slot${me ? ' me' : ''}"><span class="slot-lane">${me ? 'Du' : ROLE_SHORT[r]}</span>
       <div class="picker" id="ally-${r}"></div>
       <button class="cs-clear" data-clear="a:${r}" aria-label="${n} leeren">×</button></div>`;
   }).join('');
   ROLES.forEach(([r, n]) => makePicker($(`#ally-${r}`), (id) => { d.allies[r] = id; renderDraft(); }, d.allies[r],
-    r === d.myLane ? `Dein Pick (${n}) – noch offen` : `${n} …`, r));
+    r === d.myLane ? 'Dein Pick …' : `${n} …`, r));
 
   $('#enemySlots').innerHTML = d.enemies.map((_, i) => `<div class="slot"><span class="slot-lane">${i + 1}</span>
       <div class="picker" id="enemy-${i}"></div>
@@ -336,9 +336,8 @@ function renderDraft() {
 
   $('#poolCount').textContent = d.pool.length ? `(${d.pool.map(champName).join(', ')})` : '';
   $('#poolChips').innerHTML = d.pool.filter((c) => S.champs[c]).map((c) =>
-    `<button class="chip" data-pool-rm="${c}" title="Aus Pool entfernen"><img src="${champImg(c)}" alt="">${esc(champName(c))} <span>×</span></button>`).join('')
-    || '<span class="small">Noch leer – füge deine Main-Champions hinzu (z. B. Lee Sin, Vi).</span>';
-  makePicker($('#poolAdd'), (id) => { if (!d.pool.includes(id)) d.pool.push(id); renderDraft(); }, null, 'Champion zum Pool hinzufügen …');
+    `<button class="chip" data-pool-rm="${c}" title="Aus Pool entfernen"><img src="${champImg(c)}" alt="">${esc(champName(c))} <span>×</span></button>`).join('');
+  makePicker($('#poolAdd'), (id) => { if (!d.pool.includes(id)) d.pool.push(id); renderDraft(); }, null, '+ Champion');
 
   renderResults();
 }
@@ -360,13 +359,13 @@ function teamNeeds(allies, enemies) {
   const enemyDivers = enemies.filter((c) => g(c) === 'assassin' || ['duelist', 'crit_fighter', 'bruiser'].includes(S.db[c].arch)).length;
   const enemyTanks = enemies.filter((c) => g(c) === 'tank').length;
 
-  if (allies.length >= 2 && ap === 0) needs.push({ key: 'ap', label: 'Magieschaden (AP)', why: 'Euer Team macht nur AD-Schaden – der Gegner kauft sonst einfach Rüstung.', w: 2, fit: (c) => (dmgOf(c) === 'AP' ? 1 : 0) });
-  if (allies.length >= 2 && ad === 0) needs.push({ key: 'ad', label: 'Körperlicher Schaden (AD)', why: 'Euer Team macht nur AP-Schaden.', w: 2, fit: (c) => (dmgOf(c) === 'AD' ? 1 : 0) });
-  if (allies.length >= 1 && front < 1) needs.push({ key: 'tank', label: 'Tank / Frontline', why: 'Niemand kann vorne Schaden einstecken.', w: 2.5, fit: (c) => (g(c) === 'tank' ? 1 : ['bruiser', 'ap_bruiser'].includes(S.db[c].arch) ? 0.5 : 0) });
-  if (allies.length >= 1 && engage < 1) needs.push({ key: 'engage', label: 'Engage / Kontrolle', why: 'Niemand kann Kämpfe starten oder Gegner festhalten.', w: 1.5, fit: (c) => (g(c) === 'tank' || window.CC_HEAVY.has(c) ? 1 : 0) });
+  if (allies.length >= 2 && ap === 0) needs.push({ key: 'ap', label: 'AP-Schaden', why: 'Euer Team macht nur AD-Schaden – der Gegner kauft sonst einfach Rüstung.', w: 2, fit: (c) => (dmgOf(c) === 'AP' ? 1 : 0) });
+  if (allies.length >= 2 && ad === 0) needs.push({ key: 'ad', label: 'AD-Schaden', why: 'Euer Team macht nur AP-Schaden.', w: 2, fit: (c) => (dmgOf(c) === 'AD' ? 1 : 0) });
+  if (allies.length >= 1 && front < 1) needs.push({ key: 'tank', label: 'Tank', why: 'Niemand kann vorne Schaden einstecken.', w: 2.5, fit: (c) => (g(c) === 'tank' ? 1 : ['bruiser', 'ap_bruiser'].includes(S.db[c].arch) ? 0.5 : 0) });
+  if (allies.length >= 1 && engage < 1) needs.push({ key: 'engage', label: 'Engage', why: 'Niemand kann Kämpfe starten oder Gegner festhalten.', w: 1.5, fit: (c) => (g(c) === 'tank' || window.CC_HEAVY.has(c) ? 1 : 0) });
   if (enemySquishy >= 3 && !allies.some((c) => g(c) === 'assassin')) needs.push({ key: 'assassin', label: 'Assassine', why: `Der Gegner hat ${enemySquishy} verwundbare Champions (Schützen/Magier).`, w: 1.5, fit: (c) => (g(c) === 'assassin' ? 1 : 0) });
-  if (enemyDivers >= 3 && !allies.some((c) => S.db[c].arch === 'enchanter' || g(c) === 'tank')) needs.push({ key: 'peel', label: 'Schutz (Peel)', why: `Der Gegner hat ${enemyDivers} Champions, die auf eure Backline springen.`, w: 1.5, fit: (c) => (S.db[c].arch === 'enchanter' || g(c) === 'tank' ? 1 : 0) });
-  if (enemyTanks >= 2 && !allies.some((c) => PCT_DMG.has(S.db[c].arch))) needs.push({ key: 'pct', label: 'Prozent-Schaden gegen Tanks', why: `Der Gegner hat ${enemyTanks} Tanks.`, w: 1.5, fit: (c) => (PCT_DMG.has(S.db[c].arch) ? 1 : 0) });
+  if (enemyDivers >= 3 && !allies.some((c) => S.db[c].arch === 'enchanter' || g(c) === 'tank')) needs.push({ key: 'peel', label: 'Peel', why: `Der Gegner hat ${enemyDivers} Champions, die auf eure Backline springen.`, w: 1.5, fit: (c) => (S.db[c].arch === 'enchanter' || g(c) === 'tank' ? 1 : 0) });
+  if (enemyTanks >= 2 && !allies.some((c) => PCT_DMG.has(S.db[c].arch))) needs.push({ key: 'pct', label: '%-Schaden', why: `Der Gegner hat ${enemyTanks} Tanks.`, w: 1.5, fit: (c) => (PCT_DMG.has(S.db[c].arch) ? 1 : 0) });
   return needs;
 }
 
@@ -377,7 +376,7 @@ function draftScore(c, lane, enemies, needs) {
   const fills = [];
   for (const n of needs) {
     const f = n.fit(c);
-    if (f > 0) { bonus += n.w * f; fills.push(f < 1 ? `etwas ${n.label}` : n.label); }
+    if (f > 0) { bonus += n.w * f; fills.push(f < 1 ? `½ ${n.label}` : n.label); }
   }
   return { ...t, score: Math.round((t.score + bonus) * 10) / 10, vsScore: t.score, fills };
 }
@@ -385,14 +384,21 @@ function draftScore(c, lane, enemies, needs) {
 const scoreCls = (v) => (v >= 1 ? 'good' : v <= -1 ? 'bad' : 'mid');
 const signed = (v) => `${v > 0 ? '+' : ''}${v}`;
 
-function recCardHtml(r, showLane = false) {
+const ROLE_SHORT = { top: 'Top', jungle: 'Jgl', mid: 'Mid', adc: 'ADC', support: 'Sup' };
+
+// Kompakte Pick-Karte: Name + Punkte, eine Zeile Begründung
+function recCardHtml(r, star = false) {
   const names = (ids) => ids.map(champName).join(', ');
-  return `<button class="centry rec ${scoreCls(r.score)}" data-open="${r.c}" data-role="${r.pos}">
-      <img src="${champImg(r.c)}" alt=""><div><div class="n">${esc(champName(r.c))} <span class="sc ${scoreCls(r.score)}">${signed(r.score)}</span>${showLane ? ` <span class="small">${ROLE_NAME[r.pos]}</span>` : ''}</div>
-      ${r.fills?.length ? `<div class="s fill">Bringt: ${esc(r.fills.join(', '))}</div>` : ''}
-      ${r.good.length ? `<div class="s good">Gut gegen: ${esc(names(r.good))}</div>` : ''}
-      ${r.bad.length ? `<div class="s bad">Schwer gegen: ${esc(names(r.bad))}</div>` : ''}</div></button>`;
+  const why = [
+    r.fills?.length ? `<span class="fill">+ ${esc(r.fills.join(', '))}</span>` : '',
+    r.good.length ? `<span class="good">✓ ${esc(names(r.good))}</span>` : '',
+    r.bad.length ? `<span class="bad">✗ ${esc(names(r.bad))}</span>` : '',
+  ].filter(Boolean).join(' ');
+  return `<button class="pick ${scoreCls(r.score)}" data-open="${r.c}" data-role="${r.pos}">
+    <img src="${champImg(r.c)}" alt=""><div class="pick-txt"><div class="n">${star ? '★ ' : ''}${esc(champName(r.c))} <span class="sc ${scoreCls(r.score)}">${signed(r.score)}</span></div>
+    ${why ? `<div class="why">${why}</div>` : ''}</div></button>`;
 }
+const miniHtml = (r) => `<button class="mini" data-open="${r.c}" data-role="${r.pos}"><img src="${champImg(r.c)}" alt="">${esc(champName(r.c))} <span class="sc ${scoreCls(r.score)}">${signed(r.score)}</span></button>`;
 
 function enemySummary(enemies) {
   const n = { AD: 0, AP: 0, tank: 0, assassin: 0, heal: 0, cc: 0 };
@@ -405,18 +411,15 @@ function enemySummary(enemies) {
     if (window.CC_HEAVY.has(e)) n.cc++;
   }
   const tips = [];
-  if (n.AD >= 3) tips.push(`${n.AD}× AD-Schaden → Rüstung lohnt sich (Plated Steelcaps, Randuin, Thornmail)`);
-  if (n.AP >= 3) tips.push(`${n.AP}× AP-Schaden → Magieresistenz lohnt sich (Mercury, Force of Nature, Maw)`);
-  if (n.tank >= 2) tips.push(`${n.tank} Tanks → Prozent-Schaden einplanen (Black Cleaver, BotRK, Liandry, Lord Dominik)`);
-  if (n.assassin >= 2) tips.push(`${n.assassin} Assassinen → nicht allein rumlaufen, ggf. Zhonya / Guardian Angel / Death's Dance`);
-  if (n.heal >= 2) tips.push(`${n.heal} Champions mit viel Heilung → Anti-Heal früh kaufen`);
-  if (n.cc >= 3) tips.push(`Viel Kontrolle (${n.cc}) → Mercury's Treads / Tenacity`);
+  if (n.AD >= 3) tips.push(`${n.AD}× AD → Rüstung (Plated Steelcaps, Randuin, Thornmail)`);
+  if (n.AP >= 3) tips.push(`${n.AP}× AP → Magieresistenz (Mercury, Force of Nature, Maw)`);
+  if (n.tank >= 2) tips.push(`${n.tank} Tanks → Prozent-Schaden (Black Cleaver, BotRK, Liandry)`);
+  if (n.assassin >= 2) tips.push(`${n.assassin} Assassinen → Zhonya / Guardian Angel / Death's Dance`);
+  if (n.heal >= 2) tips.push(`${n.heal}× viel Heilung → Anti-Heal früh`);
+  if (n.cc >= 3) tips.push(`Viel CC (${n.cc}) → Mercury's Treads`);
   return tips;
 }
 
-// ---------------------------------------------------------------------------
-// Ergebnisse
-// ---------------------------------------------------------------------------
 function renderResults() {
   const d = S.draft;
   const out = $('#results');
@@ -425,10 +428,7 @@ function renderResults() {
   const myPick = d.myLane !== 'all' && S.champs[d.allies[d.myLane]] ? d.allies[d.myLane] : null;
   const teammates = allyEntries.filter(([r]) => r !== d.myLane).map(([, c]) => c);
   if (!enemies.length && !teammates.length && !myPick) {
-    out.innerHTML = `<div class="panel hint"><h3>So funktioniert's</h3>
-      <p>1. Wähle oben <b>deine Lane</b>. 2. Trag ein, was <b>dein Team</b> und der <b>Gegner</b> gepickt haben – ein paar Buchstaben reichen.
-      3. Hier erscheint sofort, <b>welchen Champion du picken solltest</b>: passend gegen das Gegnerteam und dazu, was deinem Team noch fehlt.</p>
-      <p class="small">Tipp: Antippen eines Champions öffnet Build, Runen, Counter und Matchup.</p></div>`;
+    out.innerHTML = `<p class="hint">Lane wählen, Picks eintragen – hier erscheint, wen du picken solltest. Champion antippen = Build &amp; Counter.</p>`;
     return;
   }
   const taken = new Set([...enemies, ...allyEntries.map(([, c]) => c)]);
@@ -438,54 +438,46 @@ function renderResults() {
     .map((c) => draftScore(c, lane, enemies, needs)).sort((a, b) => b.score - a.score);
 
   let html = '';
+  // Team braucht – eine Zeile
+  if (teammates.length || enemies.length) {
+    html += `<div class="needs-row"><span class="lbl">Team braucht:</span> ${
+      needs.length ? needs.map((n) => `<span class="need-chip" title="${esc(n.why)}">${esc(n.label)}</span>`).join('')
+        : `<span class="small">${teammates.length ? 'nichts – ausgewogen ✓' : 'Mitspieler eintragen'}</span>`}</div>`;
+  }
 
-  // 1) Was dem Team fehlt
-  html += `<div class="panel"><h3>Was euer Team braucht</h3>${
-    needs.length
-      ? `<div class="needs">${needs.map((n) => `<div class="need"><b>${esc(n.label)}</b><span>${esc(n.why)}</span></div>`).join('')}</div>`
-      : `<p class="small">${teammates.length ? 'Euer Team wirkt ausgewogen – nimm einfach den stärksten Pick gegen den Gegner.' : 'Trag die Picks deines Teams ein, dann sehe ich, was noch fehlt (Tank, AP, Engage …).'}</p>`
-  }</div>`;
-
-  // 2) Empfehlung für mich
   if (d.myLane !== 'all') {
     const lane = d.myLane;
     if (myPick) {
       const mine = draftScore(myPick, lane, enemies, needs);
-      const card = (e) => {
+      const chip = (e) => {
         const v = verdict(matchupScore(myPick, e) + archAdv(S.db[myPick].arch, S.db[e].arch));
-        return `<button class="centry ${v.cls}" data-open="${myPick}" data-role="${lane}" data-vs="${e}"><img src="${champImg(e)}" alt=""><div><div class="n">${esc(champName(e))}</div><div class="s ${v.cls}">${v.text}</div></div></button>`;
+        return `<button class="mini ${v.cls}" data-open="${myPick}" data-role="${lane}" data-vs="${e}"><img src="${champImg(e)}" alt="">${esc(champName(e))} <span class="sc ${v.cls}">${v.text}</span></button>`;
       };
-      html += `<div class="panel list-good"><h3>Dein Pick: ${esc(champName(myPick))} · ${ROLE_NAME[lane]} <span class="sc ${scoreCls(mine.score)}">${signed(mine.score)}</span></h3>
-        ${mine.fills.length ? `<p class="small">Bringt deinem Team: ${esc(mine.fills.join(', '))}</p>` : ''}
-        <button class="btn" data-open="${myPick}" data-role="${lane}">Build &amp; Runen für ${esc(champName(myPick))}</button>
-        ${enemies.length ? `<h3 class="sub">Gegen jeden Gegner (antippen = Matchup-Tipps)</h3><div class="team">${enemies.map(card).join('')}</div>` : ''}</div>`;
+      html += `<div class="panel"><div class="ph">Dein Pick</div>${recCardHtml(mine)}
+        ${enemies.length ? `<div class="minis">${enemies.map(chip).join('')}</div>` : ''}</div>`;
     } else {
       const list = candidates(lane);
-      const poolList = d.pool.filter((c) => S.champs[c] && !taken.has(c) && S.db[c].roles.includes(lane))
-        .map((c) => draftScore(c, lane, enemies, needs)).sort((a, b) => b.score - a.score);
-      html += `<div class="panel list-good"><h3>Was du picken solltest – ${ROLE_NAME[lane]}</h3>
-        ${poolList.length ? `<h3 class="sub">Aus deinem Pool</h3><div class="clist wide">${poolList.map((r) => recCardHtml(r)).join('')}</div><h3 class="sub">Alle Champions</h3>` : ''}
-        <div class="clist wide">${list.filter((r) => r.score > 0 && !poolList.some((x) => x.c === r.c)).slice(0, 8).map((r) => recCardHtml(r)).join('') || '<p class="none">Noch keine klare Empfehlung – trag mehr Picks ein.</p>'}</div>
-        ${enemies.length ? (() => {
-          const avoid = list.filter((r) => r.score < 0).slice(-4).reverse();
-          return avoid.length ? `<h3 class="sub bad">Lieber nicht</h3><div class="clist wide">${avoid.map((r) => recCardHtml(r)).join('')}</div>` : '';
-        })() : ''}</div>`;
+      const pool = list.filter((r) => d.pool.includes(r.c));
+      const rest = list.filter((r) => !d.pool.includes(r.c) && r.score > 0).slice(0, 6);
+      const avoid = enemies.length ? list.filter((r) => r.score < 0 && !d.pool.includes(r.c)).slice(-4).reverse() : [];
+      html += `<div class="panel"><div class="ph">Pick-Empfehlung · ${ROLE_NAME[lane]}</div>
+        <div class="picks">${pool.map((r) => recCardHtml(r, true)).join('')}${rest.map((r) => recCardHtml(r)).join('')}</div>
+        ${!pool.length && !rest.length ? '<p class="none">Noch keine klare Empfehlung.</p>' : ''}
+        ${avoid.length ? `<div class="avoid">Lieber nicht: ${avoid.map((r) => `<button class="link" data-open="${r.c}" data-role="${lane}">${esc(champName(r.c))}</button>`).join(', ')}</div>` : ''}</div>`;
     }
   }
 
-  // 3) Andere offene Lanes (für dein Team bzw. wenn deine Lane egal ist)
   const others = openLanes.filter((r) => r !== d.myLane);
   if (others.length) {
-    const block = others.map((r) => `<div class="lane-block"><div class="lane-title">${ROLE_NAME[r]}</div>
-      <div class="clist wide">${candidates(r).filter((x) => x.score > 0).slice(0, 3).map((x) => recCardHtml(x)).join('') || '<p class="none">Keine klare Empfehlung.</p>'}</div></div>`).join('');
+    const rows = others.map((r) => `<div class="lane-row"><span class="lane-tag">${ROLE_SHORT[r]}</span><div class="minis">${
+      candidates(r).filter((x) => x.score > 0).slice(0, 3).map(miniHtml).join('') || '<span class="small">–</span>'}</div></div>`).join('');
     html += d.myLane === 'all'
-      ? `<div class="panel list-good"><h3>Beste Picks für die offenen Lanes</h3>${block}</div>`
-      : `<details class="panel"><summary><h3>Vorschläge für deine Mitspieler (offene Lanes)</h3></summary>${block}</details>`;
+      ? `<div class="panel"><div class="ph">Beste Picks je Lane</div>${rows}</div>`
+      : `<details class="panel fold"><summary>Picks für Mitspieler</summary>${rows}</details>`;
   }
 
-  // 4) Gegner-Analyse
   const tips = enemySummary(enemies);
-  if (tips.length) html += `<div class="panel"><h3>Gegnerteam-Analyse & Items</h3>${tips.map((t) => `<div class="tip">${esc(t)}</div>`).join('')}</div>`;
+  if (tips.length) html += `<details class="panel fold"><summary>Item-Tipps gegen dieses Team</summary><ul class="tips">${tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>`;
 
   out.innerHTML = html;
 }
